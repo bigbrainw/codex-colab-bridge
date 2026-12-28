@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from mcp.shared.memory import create_connected_server_and_client_session
 
@@ -205,6 +205,62 @@ class TestStdio(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("without the #", message)
                 self.assertIn("Duplicate Tab", message)
                 self.assertNotIn(token, message)
+
+    async def test_pending_code_reuse_is_shared_and_resets_with_listener(self):
+        async with self.client() as a, self.client() as b:
+            first, second = await asyncio.gather(
+                a.call_tool(OPEN, {"copy_to_clipboard": False}),
+                b.call_tool(OPEN, {"copy_to_clipboard": False}),
+            )
+            responses = (first.structuredContent, second.structuredContent)
+            self.assertCountEqual([r["pairing_reused"] for r in responses], [False, True])
+            self.assertEqual(
+                first.structuredContent["listener_port"], second.structuredContent["listener_port"]
+            )
+            reused = next(r for r in responses if r["pairing_reused"])
+            self.assertIn("same pending code", reused["instructions"])
+            self.assertIn(str(reused["listener_port"]), reused["instructions"])
+            status = (await b.call_tool(STATUS)).structuredContent
+            self.assertIn("No connection has reached", status["next_step"])
+            self.assertIn(str(status["listener_port"]), status["next_step"])
+            self.assertIn("read-only field copies", status["next_step"])
+            self.assertNotIn("paste the code", status["next_step"])
+            await self.stop_project(self.project)
+            new = await a.call_tool(OPEN, {"copy_to_clipboard": False})
+            self.assertFalse(new.structuredContent["pairing_reused"])
+
+    async def test_legacy_pending_listener_reports_neither_new_nor_reused(self):
+        listener = AsyncMock()
+        listener.request.return_value = {
+            "state": "awaiting_pairing",
+            "connected": False,
+            "version": "1.2.0",
+            "listener_port": 53123,
+            "pairing_code": "private-example&53123",
+        }
+        with patch("colab_bridge.local.copy_code") as copy:
+            result = await prepare(listener, True)
+            copy.assert_called_once_with("private-example&53123")
+        self.assertNotIn("private-example", json.dumps(result))
+        self.assertNotIn("pairing_reused", result)
+        self.assertNotIn("fresh", result["instructions"].lower())
+        self.assertIn("53123", result["instructions"])
+
+    async def test_status_distinguishes_tcp_probe_from_unreached_listener(self):
+        async with self.client() as client:
+            await self.start(client)
+            state = await self.project.request("status")
+            _, writer = await asyncio.open_connection("127.0.0.1", state["listener_port"])
+            writer.close()
+            await writer.wait_closed()
+            async with asyncio.timeout(3):
+                while True:
+                    status = (await client.call_tool(STATUS)).structuredContent
+                    if status["tcp_connections"]:
+                        break
+                    await asyncio.sleep(0.01)
+            self.assertIn("no WebSocket upgrade", status["next_step"])
+            self.assertNotIn("No connection has reached", status["next_step"])
 
     async def test_default_agent_request_private_copy_and_copy_failure_recovery(self):
         async with self.client() as client:

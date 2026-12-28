@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import MAX_MESSAGE, UNKNOWN, VERSION, BridgeError
+from . import FRESH_TAB_HELP, MAX_MESSAGE, NOT_PAIRED, PAIR_HELP, UNKNOWN, VERSION, BridgeError
 
 BASE = Path.home() / ".local/state/colab-mcp-bridge"
 # Resolve beside this module so detached listeners work in both a wheel and a checkout.
@@ -187,9 +187,46 @@ def copy_code(code):
         ) from None
 
 
-async def prepare(workspace, copy):
-    from . import PAIR_HELP
+def port_hint(status):
+    port = status.get("listener_port")
+    if type(port) is not int or not 1 <= port <= 65535:
+        return ""
+    return (
+        f"Check that the digits after & in Colab match port {port}. "
+        "Different digits point to another port. Keep the full code private. "
+    )
 
+
+async def connection_status(workspace, wait_seconds=0):
+    """Interpret listener counters consistently for CLI and MCP clients, including older listeners."""
+    status = await workspace.request("status", wait_seconds=wait_seconds)
+    if status["connected"]:
+        return status
+    if status["state"] == "not_started":
+        step = NOT_PAIRED
+    elif status["state"] == "handshaking":
+        step = "The tab reached this Mac. Wait for the MCP handshake."
+    elif status.get("last_error"):
+        step = status["last_error"]
+    elif status.get("tcp_connections") == 0:
+        step = (
+            f"No connection has reached this listener. {port_hint(status)}"
+            "If the dialog stayed open, check whether Connect was enabled. "
+            "If it closed with matching digits, check Colab's local network permission in the browser. "
+            f"Stop if the browser reports a block. {FRESH_TAB_HELP}"
+        )
+    elif status.get("tcp_connections") and status.get("upgrade_requests") == 0:
+        step = (
+            "This listener received TCP traffic but no WebSocket upgrade request. "
+            "A local probe or an interrupted connection can cause this. Check for a browser warning. "
+            + port_hint(status)
+        )
+    else:
+        step = "Waiting for the Colab tab. " + port_hint(status) + FRESH_TAB_HELP
+    return {**status, "next_step": step.strip()}
+
+
+async def prepare(workspace, copy):
     status = await workspace.request("pair")
     code = status.pop("pairing_code", None)
     copied = False
@@ -202,10 +239,14 @@ async def prepare(workspace, copy):
         message = "Already connected. Inspect get_colab_notebook_tools before using this notebook."
     elif status["state"] == "handshaking":
         message = "The tab is connecting. Check get_colab_connection_status(wait_seconds=30)."
-    elif copied:
-        message = "Pairing code copied to the Mac clipboard. " + PAIR_HELP
     else:
-        message = "Run colab-mcp pair --copy in this workspace to copy the private code. " + PAIR_HELP
+        # Older listeners don't report issuance. Never infer a new code from a clipboard write.
+        message = "Reusing the same pending code. " if status.get("pairing_reused") else ""
+        if copied:
+            message += "Pairing code copied to the Mac clipboard. "
+        else:
+            message += "Run colab-mcp pair --copy in this workspace to copy the private code. "
+        message += port_hint(status) + PAIR_HELP
     return {**status, "result": status["connected"], "copied": copied, "instructions": message}
 
 
@@ -214,6 +255,7 @@ class Service:
         self.workspace = workspace
         self.frontend = frontend
         self.stop = asyncio.Event()
+        self.code_issued = False
         self.last_use = time.monotonic()
         self.watchers = set()
         self.frontend.on_change = self.announce
@@ -243,7 +285,11 @@ class Service:
         self.last_use = time.monotonic()
         base = {"workspace": str(self.workspace.path), "version": VERSION}
         if action == "pair":
-            return {**base, **tab.status(), "pairing_code": tab.pairing_code()}
+            result = {**base, **tab.status()}
+            if result["state"] == "awaiting_pairing":
+                result.update(pairing_code=tab.pairing_code(), pairing_reused=self.code_issued)
+                self.code_issued = True
+            return result
         if action == "status":
             wait = request.get("wait_seconds", 0)
             if type(wait) is not int or not 0 <= wait <= 45:

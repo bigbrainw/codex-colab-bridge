@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import VERSION, BridgeError
-from .local import Workspace, prepare, serve
+from .local import Workspace, connection_status, prepare, serve
 
 
 async def doctor(workspace, *, redact=False):
@@ -60,7 +60,7 @@ async def run(args):
         print(result["instructions"])
         return
     elif args.command == "status":
-        result = await workspace.request("status", wait_seconds=args.wait)
+        result = await connection_status(workspace, args.wait)
     else:
         result = await workspace.request(args.command)
     print(json.dumps(result, indent=2, ensure_ascii=False))

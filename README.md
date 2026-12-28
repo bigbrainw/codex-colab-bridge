@@ -33,7 +33,17 @@ Open the second session in the same project directory and ask it to check `get_c
 
 ## Stuck on “Connecting to local Colab MCP server”
 
-**If the token is read-only or you see “Connect separate tabs”**, the tab may remember an expired pairing. Colab can save the token and port in [tab session storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage) before attempting the connection. Reloading, duplicating the tab, or reopening the dialog can reuse them.
+Run `colab-mcp status` in the same directory as Codex. In the Colab dialog, **compare just the digits after `&`** with `listener_port`. Keep the full code private. A mismatch means the tab targets a different port. Matching digits alone cannot verify the private part of the code.
+
+| What happened after Connect? | What to check |
+| --- | --- |
+| The dialog stayed open | Check whether the **Connect** button is enabled. The editable field expects the entire code, including the digits after `&`. |
+| The dialog closed, the digits match, and `tcp_connections` is zero | On the same Mac, check the browser’s site permissions for Colab and look for a local network access message. If the browser blocks access, stop and review the message. |
+| The digits differ or the code is locked to an expired listener | Follow the fresh tab steps below. Clicking the read-only field can copy the cached code over your current clipboard. |
+
+### Clear a stale pairing without closing the original tab
+
+Colab can save the token and port in [tab session storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage) before attempting the connection. **Connect separate tabs** displays this saved code. Reloading, duplicating the tab, or reopening the dialog can reuse it.
 
 1. Save your edits and leave the original tab open. Press **⌘T** for a fresh tab.
 2. Open the same notebook from Colab’s **Recent** list or use its URL with the `#` fragment removed. Old `mcpProxyToken` and `mcpProxyPort` fragments can restore a stale pairing.
@@ -69,8 +79,8 @@ Each resolved working directory gets its own listener. To use the same one from 
 
 ### MCP tools
 
-- `open_colab_browser_connection` prepares the pairing or reuses a connected tab. Set `copy_to_clipboard=false` to preserve the clipboard and run `colab-mcp pair --copy` manually when ready.
-- `get_colab_connection_status` accepts `wait_seconds` from 0 to 45. A cancelled wait does not cancel the listener.
+- `open_colab_browser_connection` prepares the pairing or reuses a connected tab. When `pairing_reused` is true, the listener is offering the same code again. Older listeners omit this field. Set `copy_to_clipboard=false` to preserve the clipboard and run `colab-mcp pair --copy` manually when ready.
+- `get_colab_connection_status` accepts `wait_seconds` from 0 to 45. A cancelled wait does not cancel the listener. While disconnected, `next_step` reports what the listener observed and what to check.
 - `get_colab_notebook_tools` returns schemas and a `connection_id`. Use `refresh=true` to ask the tab again.
 - `call_colab_tool` forwards one advertised `tool_name` with its `arguments` and the current `connection_id`. These four entry points stay available if an MCP client caches its startup tool list.
 

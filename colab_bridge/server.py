@@ -9,8 +9,8 @@ from mcp import types
 from mcp.server import NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 
-from . import FRESH_TAB_HELP, NOT_PAIRED, VERSION, BridgeError
-from .local import prepare
+from . import NOT_PAIRED, VERSION, BridgeError
+from .local import connection_status, prepare
 
 OPEN = "open_colab_browser_connection"
 STATUS = "get_colab_connection_status"
@@ -41,7 +41,8 @@ LOCAL = {
                 "prepare a private code on the Mac clipboard. The state awaiting_pairing means the "
                 "listener is ready for user approval. Relay the instructions immediately, then check "
                 "get_colab_connection_status(wait_seconds=30). "
-                "Calling this again copies the same pending code by default. "
+                "Calling this again copies the same pending code by default. When pairing_reused is "
+                "true, say that the code is unchanged. "
                 "A read-only token can be stale. Use a new tab (⌘T) with a clean notebook URL."
             ),
             {
@@ -56,7 +57,9 @@ LOCAL = {
             STATUS,
             (
                 "Check a Colab connection, optionally waiting for user pairing. Connected means the notebook "
-                "completed MCP initialization and tool discovery. It says nothing about runtime allocation."
+                "completed MCP initialization and tool discovery. It says nothing about runtime allocation. "
+                "For awaiting_pairing, use next_step and the counters. If the user already clicked "
+                "Connect, diagnose the attempt before requesting another paste."
             ),
             {"wait_seconds": {"type": "integer", "minimum": 0, "maximum": 45, "default": 0}},
         ),
@@ -172,21 +175,7 @@ def make_server(workspace):
             if name == OPEN:
                 result = await prepare(workspace, arguments.get("copy_to_clipboard", True))
             elif name == STATUS:
-                result = await workspace.request("status", **arguments)
-                if not result["connected"]:
-                    if result["state"] == "not_started":
-                        result["next_step"] = NOT_PAIRED
-                    elif result["state"] == "handshaking":
-                        result["next_step"] = "The tab reached this Mac. Wait for the MCP handshake."
-                    elif result["last_error"]:
-                        result["next_step"] = result["last_error"]
-                    else:
-                        result["next_step"] = (
-                            "Waiting for a tab. Use Colab's Connect to a local Colab MCP server command "
-                            "on this Mac and paste this directory's code. If the browser blocks local "
-                            "access, stop and report the prompt. The pairing is still valid. "
-                            f"{FRESH_TAB_HELP}"
-                        )
+                result = await connection_status(workspace, **arguments)
             elif name == TOOLS:
                 result = await workspace.request("tools", **arguments)
                 if not result["connected"]:
