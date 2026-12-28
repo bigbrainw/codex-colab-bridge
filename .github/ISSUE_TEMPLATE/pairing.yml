@@ -1,0 +1,47 @@
+name: Colab pairing problem
+description: Report a stuck connection, a rejected pairing, or a missing tool list.
+title: "[Pairing] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Keep pairing codes, notebook links, screenshots of the
+        pairing dialog, private paths, cells, and outputs out of your report.
+        [Report a security issue privately](https://github.com/bigbrainw/codex-colab-bridge/security/advisories/new).
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Which macOS version, browser, and MCP client did you use?
+    validations:
+      required: true
+  - type: dropdown
+    id: dialog
+    attributes:
+      label: What did the Colab dialog show?
+      options:
+        - An editable code field
+        - A read-only code or Connect separate tabs
+        - A browser local network permission prompt
+        - No MCP command or dialog
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened?
+      description: Describe the steps, what you expected, and whether opening the notebook from Recent in a new tab changed the result.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics
+      description: |
+        Run `colab-mcp doctor --redact` in the same directory as the MCP client
+        before and after one attempt. Review both reports before posting.
+        If the command is unavailable, include only the bridge version.
+      render: text
+    validations:
+      required: false

@@ -1,6 +1,6 @@
 """A local, notebook-paired Colab MCP bridge for stdio clients."""
 
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 MAX_MESSAGE = 16 * 1024 * 1024
 FRESH_TAB_HELP = (
     "If the token is read-only or you see “Connect separate tabs”, Colab may have saved an old code. "

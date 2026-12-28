@@ -18,7 +18,8 @@ from pathlib import Path
 from . import MAX_MESSAGE, UNKNOWN, VERSION, BridgeError
 
 BASE = Path.home() / ".local/state/colab-mcp-bridge"
-ENTRY = Path(__file__).resolve().parents[1] / "run.py"
+# Resolve beside this module so detached listeners work in both a wheel and a checkout.
+ENTRY = Path(__file__).resolve().with_name("__main__.py")
 IDLE_SECONDS = 30 * 60
 PAIRED_IDLE_SECONDS = 8 * 60 * 60
 WIRE_LIMIT = 2 * MAX_MESSAGE + 1024

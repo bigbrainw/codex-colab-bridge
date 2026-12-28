@@ -3,6 +3,12 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .venv/
-
 .DS_Store
 *.egg-info/
+build/
+dist/
+.env
+.env.*
+*.ipynb
+.ipynb_checkpoints/
+.colab-notebook-url

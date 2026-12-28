@@ -130,15 +130,20 @@ def make_server(workspace):
                 await session.send_tool_list_changed()
 
     async def follow(session):
-        # This channel is independent of any tool call or cancelled status wait.
-        with contextlib.suppress(BridgeError, OSError, ValueError):
-            async for update in workspace.changes():
-                await notify(session, update)
-        await notify(session, {})
+        # A second session may discover tools before any client starts a listener.
+        # Check only for a local socket until one exists. The watch stream then
+        # pushes changes without polling the notebook or resetting its idle timer.
+        while True:
+            with contextlib.suppress(BridgeError, OSError, ValueError):
+                if workspace.sock.is_socket():
+                    async for update in workspace.changes():
+                        await notify(session, update)
+            await notify(session, {})
+            await asyncio.sleep(1)
 
-    def subscribe(state):
+    def subscribe():
         nonlocal watcher
-        if "tool_revision" in state and (watcher is None or watcher.done()):
+        if watcher is None or watcher.done():
             watcher = asyncio.create_task(follow(server.request_context.session))
 
     @server.list_tools()
@@ -149,7 +154,7 @@ def make_server(workspace):
         try:
             catalog = await workspace.request("tools")
             last_notified = revision(catalog)
-            subscribe(catalog)
+            subscribe()
             for spec in catalog.get("tools", []):
                 if spec["name"] not in LOCAL:
                     available.append(types.Tool.model_validate(spec))
@@ -200,7 +205,7 @@ def make_server(workspace):
                 reply = await workspace.request("call", **params)
                 return types.CallToolResult.model_validate(reply)
 
-            subscribe(result)
+            subscribe()
             await notify(server.request_context.session, result)
             if name == OPEN:
                 return types.CallToolResult(

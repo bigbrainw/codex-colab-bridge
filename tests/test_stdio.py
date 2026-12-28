@@ -10,7 +10,8 @@ from unittest.mock import patch
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from colab_bridge import BridgeError
-from colab_bridge.local import Workspace, prepare
+from colab_bridge.cli import doctor
+from colab_bridge.local import ENTRY, Workspace, prepare
 from colab_bridge.server import CALL, LOCAL, OPEN, STATUS, TOOLS, make_server
 from tests.fixtures import Notebook, eventually, stdio_client_for
 
@@ -101,6 +102,27 @@ class TestStdio(unittest.IsolatedAsyncioTestCase):
                 lambda: sum("notifications/tools/list_changed" in str(m) for m in notices) >= 4
             )
 
+    async def test_session_opened_before_listener_sees_pairing_and_restart(self):
+        notices = []
+
+        async def wait_for_changes(expected):
+            await eventually(
+                lambda: sum("notifications/tools/list_changed" in str(m) for m in notices) == expected,
+                timeout=5,
+            )
+
+        async with self.client(notifications=notices) as peer, self.client() as owner:
+            self.assertEqual({t.name for t in (await peer.list_tools()).tools}, set(LOCAL))
+            self.assertFalse(self.project.directory.exists())
+            for attempt in range(2):
+                code = await self.start(owner)
+                async with Notebook().connected(code):
+                    # The peer has made no requests since before this listener existed.
+                    await wait_for_changes(2 * attempt + 1)
+                    self.assertIn("get_cells", {t.name for t in (await peer.list_tools()).tools})
+                    await self.stop_project(self.project)
+                    await wait_for_changes(2 * attempt + 2)
+
     async def test_passive_clients_see_connect_tools_changed_and_disconnect(self):
         first, second = [], []
 
@@ -147,6 +169,28 @@ class TestStdio(unittest.IsolatedAsyncioTestCase):
                 [p.name for p in self.project.directory.iterdir() if p.is_file()], ["owner.lock"]
             )
             self.assertEqual((self.project.directory / "owner.lock").stat().st_size, 0)
+
+    async def test_redacted_diagnostics_exclude_machine_and_connection_details(self):
+        self.assertEqual((await doctor(self.project, redact=True))["status"]["state"], "not_started")
+        self.assertFalse(self.project.sock.exists())
+        async with self.client() as client:
+            code = await self.start(client)
+            async with Notebook().connected(code):
+                state = await self.project.request("status", wait_seconds=3)
+                self.assertTrue(state["connected"])
+                private = await doctor(self.project)
+                public = await doctor(self.project, redact=True)
+                self.assertEqual(private["status"]["workspace"], str(self.cwd))
+                self.assertEqual(public["status"]["websocket_upgrades"], 1)
+                for field in ("workspace", "listener_port", "connection_id", "last_error"):
+                    self.assertNotIn(field, public["status"])
+                for secret in (
+                    str(self.home),
+                    sys.executable,
+                    state["connection_id"],
+                    code.split("&")[0],
+                ):
+                    self.assertNotIn(secret, json.dumps(public))
 
     async def test_read_only_token_recovery_is_available_before_and_after_a_wait(self):
         async with self.client() as client:
@@ -304,7 +348,7 @@ class TestStdio(unittest.IsolatedAsyncioTestCase):
         p = await asyncio.create_subprocess_exec(
             sys.executable,
             "-I",
-            str(Path(__file__).resolve().parents[1] / "run.py"),
+            str(ENTRY),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

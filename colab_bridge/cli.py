@@ -10,7 +10,7 @@ from . import VERSION, BridgeError
 from .local import Workspace, prepare, serve
 
 
-async def doctor(workspace):
+async def doctor(workspace, *, redact=False):
     from importlib.metadata import version
 
     from .frontend import Frontend
@@ -18,13 +18,30 @@ async def doctor(workspace):
 
     async with Frontend().listen() as tab:
         listeners = tab.addresses
+    status = await workspace.request("status")
+    if redact:
+        # Only allow fields useful for reproducing a pairing issue. Avoid passing
+        # through paths, identifiers, listener ports or free text from older daemons.
+        public_fields = (
+            "version",
+            "state",
+            "connected",
+            "tcp_connections",
+            "upgrade_requests",
+            "websocket_upgrades",
+            "tool_count",
+            "tool_revision",
+            "operation_in_progress",
+        )
+        status = {name: status[name] for name in public_fields if name in status}
     return {
         "bridge_version": VERSION,
-        "python": sys.executable,
+        "python": sys.version.split()[0] if redact else sys.executable,
+        "platform": sys.platform,
         "dependencies": {n: version(n) for n in ("mcp", "websockets", "anyio", "jsonschema")},
         "loopback_bind_ok": listeners,
         "startup_tools": list(LOCAL),
-        "status": await workspace.request("status"),
+        "status": status,
     }
 
 
@@ -37,7 +54,7 @@ async def run(args):
     if args.command == "_serve":
         return await serve(workspace)
     if args.command == "doctor":
-        result = await doctor(workspace)
+        result = await doctor(workspace, redact=args.redact)
     elif args.command == "pair":
         result = await prepare(workspace, args.copy)
         print(result["instructions"])
@@ -64,7 +81,12 @@ def main():
     status.add_argument("--wait", type=int, default=0, choices=range(46), metavar="0..45")
     sub.add_parser("tools", help="Show the current notebook tools and schemas")
     sub.add_parser("stop", help="Close this local connection, leaving the notebook runtime alone")
-    sub.add_parser("doctor", help="Check imports, loopback binding and connection status")
+    diagnostic = sub.add_parser("doctor", help="Check imports, loopback binding and connection status")
+    diagnostic.add_argument(
+        "--redact",
+        action="store_true",
+        help="Omit local paths, port, connection ID and free-form errors for issue reports",
+    )
     sub.add_parser("_serve")
     try:
         asyncio.run(run(parser.parse_args()))

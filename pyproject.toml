@@ -1,9 +1,14 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "codex-colab-bridge"
-version = "1.1.1"
-description = "Notebook-paired Colab MCP bridge for Codex"
+dynamic = ["version"]
+description = "Pair an existing Google Colab notebook with Codex over a local MCP connection"
 readme = "README.md"
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{name = "Codex Colab Bridge contributors"}]
 requires-python = ">=3.13"
 dependencies = [
@@ -14,13 +19,22 @@ dependencies = [
     "websockets==17.1",
 ]
 
+[project.scripts]
+colab-mcp = "colab_bridge.cli:main"
+
+[project.urls]
+Repository = "https://github.com/bigbrainw/codex-colab-bridge"
+Issues = "https://github.com/bigbrainw/codex-colab-bridge/issues"
+
+[tool.setuptools]
+packages = ["colab_bridge"]
+
+[tool.setuptools.dynamic]
+version = {attr = "colab_bridge.VERSION"}
+
 [tool.ruff]
 line-length = 105
 target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "RUF", "UP", "SIM"]
-
-[project.urls]
-Repository = "https://github.com/bigbrainw/codex-colab-bridge"
-Issues = "https://github.com/bigbrainw/codex-colab-bridge/issues"

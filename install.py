@@ -1,4 +1,7 @@
-"""Install a tested snapshot at the command Codex already uses, or restore uv's symlink."""
+"""Legacy, reversible overlay for an existing Google uv installation.
+
+For a standalone installation use uv tool install . instead.
+"""
 
 import argparse
 import hashlib
@@ -12,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent
-FILES = (Path("run.py"), *sorted(p.relative_to(SOURCE) for p in (SOURCE / "colab_bridge").glob("*.py")))
+FILES = sorted(p.relative_to(SOURCE) for p in (SOURCE / "colab_bridge").glob("*.py"))
 
 
 def replace_link(link, target):
@@ -34,7 +37,8 @@ class Installation:
     def check(self):
         if not self.link.is_symlink() or not self.upstream.is_file():
             raise SystemExit(
-                "Expected an existing uv colab-mcp symlink and installation. Nothing changed."
+                "This overlay requires an existing Google uv installation. "
+                "Use uv tool install . for the standalone bridge. Nothing changed."
             )
         target = self.link.readlink()
         if target != self.upstream and not (
@@ -59,7 +63,8 @@ class Installation:
         executable = release / "colab-mcp"
         # Point directly at the immutable entry point even if another install
         # atomically updates the symlink while an old process is starting.
-        launcher = command.replace("{entry}", shlex.quote(str(release / "run.py"))).encode()
+        entry = release / "colab_bridge" / "__main__.py"
+        launcher = command.replace("{entry}", shlex.quote(str(entry))).encode()
         self.releases.mkdir(parents=True, mode=0o700, exist_ok=True)
         if not release.exists():
             temp = Path(tempfile.mkdtemp(dir=self.releases))
